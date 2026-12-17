@@ -205,9 +205,13 @@ def stage0(data, smoke_steps=200, micro_candidates=(64, 32, 16, 8, 4), dry_run=F
         if code != 0:
             raise SystemExit("[stage0] unit tests failed")
         if not skip_benchmark:
-            from .benchmark import choose_micro_batch
-            result = choose_micro_batch(data, micro_candidates, base)
-            (base / "benchmark.json").write_text(json.dumps(result, indent=2))
+            # a subprocess, so its GPU memory is released before the smoke runs
+            code = subprocess.call([sys.executable, "-m", "nbs.benchmark", "--data", data, "--candidates",
+                                    ",".join(map(str, micro_candidates)), "--out", str(base / "benchmark.json")],
+                                   cwd=ROOT, env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
+            if code != 0:
+                raise SystemExit("[stage0] benchmark failed")
+            result = json.loads((base / "benchmark.json").read_text())
             print(f"[stage0] micro_batch = {result['micro_batch']}; estimates {result.get('hours_per_5k')}",
                   flush=True)
     for arm in SMOKE_ARMS:

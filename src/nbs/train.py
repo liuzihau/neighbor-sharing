@@ -316,13 +316,23 @@ class Trainer:
         grad_norm = torch.nn.utils.clip_grad_norm_(self.params, t["clip"])
         if attributing:
             self.attribution.before_step(update, lr, grad_norm)
+        measure = (update + 1) % t["log_every"] == 0
+        if measure:   # update RMS relative to the weights (trunk), measured at logged updates
+            before = [p.detach().clone() for p in self.trunk_params]
         self.optimizer.step()
+        if measure:
+            delta = torch._foreach_sub([p.detach() for p in self.trunk_params], before)
+            num = torch.stack([d.pow(2).sum() for d in delta]).sum()
+            den = torch.stack([p.detach().pow(2).sum() for p in self.trunk_params]).sum()
+            totals["update_rms_rel"] = (num / den).sqrt()
+            del before, delta
         if attributing:
             self.attribution.after_step(update)
         self.optimizer.zero_grad(set_to_none=True)
         self.ema.update(self.trunk_params)
         self.update += 1
         totals["grad_norm"] = grad_norm.detach()
+        totals["clipped"] = (grad_norm > t["clip"]).float()
         totals["lr"] = lr
         return totals
 
@@ -341,10 +351,13 @@ class Trainer:
             self.valid = validation_rows(self.root / self.data_cfg.get("valid_file", "valid.bin"), self.L,
                                          self.train_cfg["val_examples"], self.cfg["eval"]["seed"])
         record = {"update": self.update}
-        record["raw"] = nelbo(self.model, self.valid, self.cfg, batch=self.train_cfg["val_batch"])["nelbo"]
+        raw = nelbo(self.model, self.valid, self.cfg, batch=self.train_cfg["val_batch"])
+        record["raw"], record["raw_mc_se"] = raw["nelbo"], raw["mc_se"]
         ema_model = copy.deepcopy(self.model)
         self.ema.copy_to(ema_model)
-        record["ema"] = nelbo(ema_model, self.valid, self.cfg, batch=self.train_cfg["val_batch"])["nelbo"]
+        ema = nelbo(ema_model, self.valid, self.cfg, batch=self.train_cfg["val_batch"])
+        record["ema"], record["ema_mc_se"] = ema["nelbo"], ema["mc_se"]
+        record["raw_bins"] = raw["bins"]["per_token"]
         del ema_model
         torch.cuda.empty_cache()
         return record
@@ -380,8 +393,10 @@ class Trainer:
             valid_log.write(json.dumps(record) + "\n")
             valid_log.flush()
         start, last_time = time.time(), time.time()
+        clipped = 0.0
         while self.update < steps:
             totals = self.train_step()
+            clipped += float(totals.pop("clipped"))
             if self.update % log_every == 0 or self.update == steps:
                 torch.cuda.synchronize()
                 now = time.time()
@@ -392,6 +407,8 @@ class Trainer:
                 record["tok_s"] = tokens * log_every / max(now - last_time, 1e-9)
                 record["elapsed_h"] = (now - start) / 3600
                 record["mem_gb"] = torch.cuda.max_memory_allocated() / 2**30
+                record["clip_rate"] = clipped / log_every
+                clipped = 0.0
                 last_time = now
                 if not math.isfinite(record["loss"]):
                     raise FloatingPointError(f"non-finite loss at update {self.update}: {record}")

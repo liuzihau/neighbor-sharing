@@ -85,6 +85,7 @@ def nelbo(model, rows, cfg, batch=64, seed=None, bins=10, by_neighbor=False):
     model.eval()
     n, length = rows.shape
     total = 0.0
+    row_totals = []
     bin_sum, bin_count = np.zeros(bins), np.zeros(bins)
     nb_sum, nb_count = np.zeros(3), np.zeros(3)
     for start in range(0, n, batch):
@@ -102,6 +103,7 @@ def nelbo(model, rows, cfg, batch=64, seed=None, bins=10, by_neighbor=False):
         weighted = nll / t[r]
         total += float(weighted.sum())
         per_row = torch.zeros(ids.shape[0], device=device).index_add_(0, r, weighted)
+        row_totals.append(per_row.cpu().numpy())
         which = torch.clamp((t * bins).long(), max=bins - 1).cpu().numpy()
         np.add.at(bin_sum, which, per_row.cpu().numpy())
         np.add.at(bin_count, which, 1)
@@ -110,7 +112,9 @@ def nelbo(model, rows, cfg, batch=64, seed=None, bins=10, by_neighbor=False):
             nb_sum += torch.zeros(3, device=device).index_add_(0, counts, weighted).cpu().numpy()
             nb_count += torch.bincount(counts, minlength=3).cpu().numpy()
     model.train(was_training)
+    rows_nelbo = np.concatenate(row_totals) / (length - 1)
     out = {"nelbo": total / (n * (length - 1)), "examples": n,
+           "mc_se": float(rows_nelbo.std(ddof=1) / np.sqrt(n)) if n > 1 else float("nan"),
            "bins": {"edges": np.linspace(0, 1, bins + 1).tolist(),
                     "per_token": (bin_sum / np.maximum(bin_count, 1) / (length - 1)).tolist()}}
     if by_neighbor:

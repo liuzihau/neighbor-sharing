@@ -5,6 +5,7 @@ keyed per update), but the dropout stream is keyed per micro-batch, so a stage
 uses one size for all arms. It is the largest candidate at which the heaviest
 arm (hollow BNP with the shadow-moment attribution) fits with 15% headroom.
 """
+import gc
 import json
 import time
 
@@ -38,7 +39,9 @@ def fits(data, micro, out):
         del trainer
         torch.cuda.empty_cache()
         return peak < 0.85 * total, peak / 2**30
-    except torch.cuda.OutOfMemoryError:
+    except torch.cuda.OutOfMemoryError as error:
+        print(f"[benchmark] micro {micro}: out of memory ({str(error).splitlines()[0][:160]})", flush=True)
+        gc.collect()
         torch.cuda.empty_cache()
         return False, float("inf")
 
@@ -76,3 +79,22 @@ def choose_micro_batch(data, candidates, base):
     return {"micro_batch": chosen, "peak_gib": memory, "seconds_per_update": seconds,
             "hours_per_5k": {arm: round(s * 5000 / 3600, 2) for arm, s in seconds.items()},
             "device": torch.cuda.get_device_name(0)}
+
+
+def main(argv=None):
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--data", default="owt")
+    parser.add_argument("--candidates", default="64,32,16,8,4")
+    parser.add_argument("--out", required=True)
+    args = parser.parse_args(argv)
+    out = Path(args.out)
+    result = choose_micro_batch(args.data, [int(m) for m in args.candidates.split(",")], out.parent)
+    out.write_text(json.dumps(result, indent=2))
+    print(json.dumps(result, indent=2), flush=True)
+
+
+if __name__ == "__main__":
+    main()

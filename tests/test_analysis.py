@@ -59,3 +59,18 @@ def test_t0_nll_k_uses_carry(tiny_data, tmp_path):
     warm = nll_k(model, rows, cfg2, K=4, batch=4)["nll"]
     cold = nll_k(model, rows, cfg2, K=4, batch=4, carry=False)["nll"]
     assert warm != cold
+
+
+@cuda
+def test_report_and_metrics(tiny_data, tmp_path, monkeypatch):
+    import json as _json
+    from nbs import report
+    from nbs.train import Trainer
+    out = tmp_path / "runs" / "x" / "stage1a" / "snp-default-s1"
+    Trainer(tiny_cfg("snp", tiny_data, ["train.steps=4", "train.val_every=2"]), out).run()
+    metrics = [_json.loads(l) for l in (out / "metrics.jsonl").read_text().splitlines()]
+    assert all("clip_rate" in m and "update_rms_rel" in m for m in metrics)
+    valid = [_json.loads(l) for l in (out / "valid.jsonl").read_text().splitlines()]
+    assert [v["update"] for v in valid] == [0, 2, 4] and all(v["raw_mc_se"] > 0 for v in valid)
+    row = report.summarize(out)
+    assert row["arm"] == "snp" and row["seed"] == 1 and row["complete"]

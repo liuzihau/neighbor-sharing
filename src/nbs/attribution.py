@@ -140,18 +140,25 @@ class ShadowAttribution:
         diffusion = trainer.cfg["diffusion"]
         t = sample_t(ids.shape[0], generator, trainer.device, diffusion["eps"], True)
         noisy, masked = corrupt(ids, t, generator, trainer.data_cfg["mask_id"], diffusion["ignore_first"])
-        carry_state = None
-        if trainer.cfg["carry"]["kind"] == "final":
-            with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
-                carry_state = model.trunk(noisy)[0].detach()
+        grads = [torch.zeros_like(p, dtype=torch.float32) for p in self.trunk]
+        denominator = ids.shape[0] * (ids.shape[1] - 1)
+        micro = trainer.train_cfg["micro_batch"]
+        for start in range(0, ids.shape[0], micro):
+            part = slice(start, start + micro)
+            carry_state = None
+            if trainer.cfg["carry"]["kind"] == "final":
+                with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
+                    carry_state = model.trunk(noisy[part])[0].detach()
+                torch.clear_autocast_cache()
+            with torch.autocast("cuda", dtype=torch.bfloat16):
+                h, _, c = model.trunk(noisy[part], carry_state)
+                loss = main_loss(model, h, c, ids[part], masked[part], t[part]) / denominator
+            for total, g in zip(grads, torch.autograd.grad(loss, self.trunk, allow_unused=True)):
+                if g is not None:
+                    total.add_(g.float())
             torch.clear_autocast_cache()
-        with torch.autocast("cuda", dtype=torch.bfloat16):
-            h, _, c = model.trunk(noisy, carry_state)
-            loss = main_loss(model, h, c, ids, masked, t) / (ids.shape[0] * (ids.shape[1] - 1))
-        grads = torch.autograd.grad(loss, self.trunk, allow_unused=True)
-        torch.clear_autocast_cache()
         model.train(was_training)
-        return [g.float() if g is not None else torch.zeros_like(p) for g, p in zip(grads, self.trunk)]
+        return grads
 
     # -- io --------------------------------------------------------------
     def flush(self, path):
