@@ -1,8 +1,9 @@
-runs/
-data/
+# generated at the repository root only (anchored: configs/data/ must stay tracked)
+/runs/
+/data/
+/logs/
+/.cache/
 *.pt
-!results/**
 __pycache__/
 *.egg-info/
 .pytest_cache/
-logs/

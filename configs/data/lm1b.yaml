@@ -1,0 +1,10 @@
+# LM1B (a faster first-shot option): bert-base-uncased, 128-token wrapped blocks with [SEP] between
+# sentences (MDLM's lm1b-wrap setting). Train = HF train split, validation = HF test split.
+name: lm1b
+root: data/lm1b
+seq_len: 128
+vocab_size: 30522
+mask_id: 103          # bert [MASK]
+pad_id: 0
+boundary_ids: [0, 101, 102, 103]    # [PAD] [CLS] [SEP] [MASK]: pairs never cross a sentence boundary
+valid_file: valid.bin

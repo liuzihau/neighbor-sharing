@@ -4,9 +4,8 @@
 #   bash scripts/stage1a.sh --phase continue --confirm-continue   # after checking decisions/spatial.json
 #   bash scripts/stage1a.sh --dry-run           # print the plan
 # Decisions are written to runs/<data>/stage1a/decisions/. Status: python -m nbs.stage status --data owt
-set -euo pipefail
-cd "$(dirname "$0")/.."
-export PYTHONPATH=$PWD/src
+set -eo pipefail
+source "$(dirname "$0")/_env.sh"
 DATA=${DATA:-owt}
 mkdir -p logs
 if [ ! -f "runs/$DATA/stage0/benchmark.json" ]; then

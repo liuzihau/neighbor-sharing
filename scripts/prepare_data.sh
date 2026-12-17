@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build token data. OWT is primary (~13 GB download, ~18 GB tokens, about 1 h with 16 workers).
 # Usage: bash scripts/prepare_data.sh [owt|lm1b] [workers]
-set -euo pipefail
-cd "$(dirname "$0")/.."
+set -eo pipefail
+source "$(dirname "$0")/_env.sh"
 DATA=${1:-owt}
 WORKERS=${2:-16}
 export HF_HOME=${HF_HOME:-$PWD/.cache/huggingface}
@@ -13,6 +13,5 @@ else
 fi
 python - "$DATA" <<'PY'
 import json, sys
-meta = json.load(open(f"data/{sys.argv[1]}/meta.json"))
-print(json.dumps(meta, indent=2))
+print(json.dumps(json.load(open(f"data/{sys.argv[1]}/meta.json")), indent=2))
 PY

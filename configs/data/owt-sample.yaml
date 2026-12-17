@@ -1,0 +1,11 @@
+# Smoke-test sample: one OWT shard (python -m nbs.data owt-sample ...). Never for results.
+# Validation = the last 100,000 documents of the HF train split (as in BD3/MDLM).
+name: owt-sample
+root: data/owt-sample
+seq_len: 1024
+vocab_size: 50259
+mask_id: 50258
+pad_id: 50257
+boundary_ids: [50256, 50257, 50258]   # EOS(=BOS), PAD, MASK: NP pairs never cross these
+valid_file: valid.bin                  # with EOS separators (training distribution). The record's
+                                       # validation had none: valid-noeos.bin (used for the 4.0255 check)
