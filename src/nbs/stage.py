@@ -72,6 +72,9 @@ def is_complete(out, steps):
     return path.exists() and json.loads(path.read_text()).get("update", -1) >= steps
 
 
+GLOBAL_SETS = []   # --set overrides applied to every run of this invocation (smoke tests on small GPUs)
+
+
 def launch(arm, seed, out, data, steps, retention, cell=None, attribution=False, extra=(), dry_run=False):
     """Run (or resume, or skip) one training run in a subprocess. Returns True when complete."""
     out = Path(out)
@@ -91,7 +94,7 @@ def launch(arm, seed, out, data, steps, retention, cell=None, attribution=False,
         sets.append(f"train.micro_batch={micro}")
     if attribution:
         sets.append("train.attribution.enabled=true")
-    sets += list(extra)
+    sets += list(extra) + GLOBAL_SETS
     command = [sys.executable, "-m", "nbs.train", "--arm", arm, "--data", data, "--seed", str(seed),
                "--out", str(out)] + [item for s in sets for item in ("--set", s)]
     print("[stage] " + " ".join(command), flush=True)
@@ -192,7 +195,7 @@ def continue_phase(data, dry_run=False, confirm=False):
 
 
 # ----------------------------------------------------------------------------
-def stage0(data, smoke_steps=200, micro_candidates=(64, 48, 32, 16, 8, 4), dry_run=False):
+def stage0(data, smoke_steps=200, micro_candidates=(64, 32, 16, 8, 4), dry_run=False, skip_benchmark=False):
     """Unit tests, micro-batch benchmark, and a short smoke run of every arm."""
     base = stage_dir(data) / "stage0"
     base.mkdir(parents=True, exist_ok=True)
@@ -201,11 +204,12 @@ def stage0(data, smoke_steps=200, micro_candidates=(64, 48, 32, 16, 8, 4), dry_r
                                env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
         if code != 0:
             raise SystemExit("[stage0] unit tests failed")
-        from .benchmark import choose_micro_batch
-        result = choose_micro_batch(data, micro_candidates, base)
-        (base / "benchmark.json").write_text(json.dumps(result, indent=2))
-        print(f"[stage0] micro_batch = {result['micro_batch']}; estimates {result.get('hours_per_5k')}",
-              flush=True)
+        if not skip_benchmark:
+            from .benchmark import choose_micro_batch
+            result = choose_micro_batch(data, micro_candidates, base)
+            (base / "benchmark.json").write_text(json.dumps(result, indent=2))
+            print(f"[stage0] micro_batch = {result['micro_batch']}; estimates {result.get('hours_per_5k')}",
+                  flush=True)
     for arm in SMOKE_ARMS:
         extra = ["train.val_every=100", "train.log_every=10"]
         if arm in ("snp", "enp"):
@@ -252,11 +256,16 @@ def main(argv=None):
     parser.add_argument("--smoke-steps", type=int, default=200)
     parser.add_argument("--confirm-continue", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--skip-benchmark", action="store_true")
+    parser.add_argument("--micro-candidates", default="64,32,16,8,4")
+    parser.add_argument("--set", action="append", default=[], help="override for every run (smoke tests only)")
     args = parser.parse_args(argv)
+    GLOBAL_SETS.extend(args.set)
     if args.stage == "status":
         return status(args.data)
     if args.stage == "stage0":
-        return stage0(args.data, args.smoke_steps, dry_run=args.dry_run)
+        return stage0(args.data, args.smoke_steps, tuple(int(m) for m in args.micro_candidates.split(",")),
+                      dry_run=args.dry_run, skip_benchmark=args.skip_benchmark)
     if args.phase in ("calibration", "all"):
         calibration_phase(args.data, args.dry_run)
     if args.phase in ("spatial", "all"):

@@ -131,44 +131,66 @@ def spatial(arms, out, update=5000, weights="ema"):
             return [], np.zeros(0)
         return paired(values[arm], values[control])
 
-    families = {
-        "S(a)": [("enp_src", "s2_sg"), ("snp", "s5"), ("hollow_bnp", "hollow_s")],
-        "S(b)": [("enp", "a0"), ("enp", "s3")],
-        "S(c)": [("enp", "far_np")],
-    }
-    diffs = {pair: contrast(*pair) for family in families.values() for pair in family}
+    swaps = [("enp_src", "s2_sg"), ("snp", "s5"), ("hollow_bnp", "hollow_s")]
+    support = [(arm, control) for arm in ("enp", "enp_src", "snp", "hollow_bnp") for control in ("a0", "s3")]
+    families = {"S(a)": swaps, "S(c)": [("enp", "far_np")]}
+    diffs = {pair: contrast(*pair) for pair in swaps + support + families["S(c)"]}
     guard = contrast("a0", "far_np")   # advantage of A0 over Far NP = Far NP's harm
-    sd, df = pooled_sd([d for _, d in diffs.values()])
+    decisive = [diffs[pair][1] for pair in swaps + [("enp", "a0"), ("enp", "s3"), ("enp", "far_np")]]
+    sd, df = pooled_sd(decisive)
     decision = {"update": update, "weights": weights, "pooled_sd": sd, "pooled_df": df, "values": values,
                 "families": {}}
-    for family, pairs in families.items():
+    # heterogeneity: a swap whose own SD exceeds 1.5x the pooled SD of the others is flagged and
+    # also tested with its own SD (reported; the pre-registered rule is in the proposal)
+    hetero = {}
+    for k, pair in enumerate(swaps):
+        own = diffs[pair][1]
+        others = [d for j, d in enumerate(decisive) if j != k]
+        other_sd, _ = pooled_sd(others)
+        if len(own) >= 2 and math.isfinite(other_sd) and other_sd > 0:
+            own_sd = float(own.std(ddof=1))
+            hetero[f"{pair[0]}/{pair[1]}"] = {"own_sd": own_sd, "others_sd": other_sd,
+                                             "flag": own_sd > 1.5 * other_sd,
+                                             "own_sd_test": three_way(own, own_sd, len(own) - 1)}
+    decision["heterogeneity"] = hetero
+
+    def family(pairs):
         results = []
         for pair in pairs:
             seeds, diff = diffs[pair]
             r = three_way(diff, sd, df)
             r.update(arm=pair[0], control=pair[1], seeds=seeds)
             results.append(r)
-        decision["families"][family] = holm(results)
+        return holm(results)
+
+    decision["families"]["S(a)"] = family(swaps)
+    decision["families"]["S(c)"] = family(families["S(c)"])
+    swap_status = {r["arm"]: r.get("status") for r in decision["families"]["S(a)"]}
+    passing = [arm for arm, status in swap_status.items() if status == "pass"]
+    # S(b) is tested for every arm whose swap passed (and for ENP, the record's arm, as a reference)
+    decision["families"]["S(b)"] = {arm: family([(arm, "a0"), (arm, "s3")]) for arm in dict.fromkeys(passing + ["enp"])}
     seeds, harm = guard
     g = three_way(harm, sd, df)
     g["not_worse"] = bool(g.get("upper95", float("inf")) < MARGIN)
     decision["far_np_harm_guard"] = g
-    swaps = {f"{r['arm']}/{r['control']}": r.get("status") for r in decision["families"]["S(a)"]}
-    statuses = list(swaps.values())
-    if "pass" in statuses:
-        decision["S"] = "pass" if all(r.get("status") == "pass" for r in decision["families"]["S(b)"]) else "narrow"
-    elif statuses and all(s == "kill" for s in statuses):
+    supported = [arm for arm in passing
+                 if all(r.get("status") == "pass" for r in decision["families"]["S(b)"][arm])]
+    statuses = list(swap_status.values())
+    if supported:
+        decision["S"] = "pass"
+        decision["S_arms"] = supported
+    elif statuses and all(status == "kill" for status in statuses):
         decision["S"] = "kill"
     else:
         decision["S"] = "narrow"
     # T's pair (precondition and fallback). The hollow-only case is a pre-registered human decision.
-    if swaps.get("snp/s5") == "pass":
+    if swap_status.get("snp") == "pass":
         decision["continue_pair"] = ["snp", "s5"]
-    elif swaps.get("enp_src/s2_sg") == "pass":
+    elif swap_status.get("enp_src") == "pass":
         decision["continue_pair"] = ["enp_src", "s2_sg"]
-    elif swaps.get("hollow_bnp/hollow_s") == "pass":
+    elif swap_status.get("hollow_bnp") == "pass":
         decision["continue_pair"] = None
-        decision["stop"] = "only the hollow swap passed: T's pair is a human decision (proposal fix pending)"
+        decision["stop"] = "only the hollow swap passed: T's pair is a human decision (proposal v5.1)"
     else:
         decision["continue_pair"] = None
         decision["stop"] = "no swap passed: T is not run as primary; budget goes to Stage 2 / Tier-2 seeds"

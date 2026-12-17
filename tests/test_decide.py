@@ -45,3 +45,5 @@ def test_calibration_and_spatial_end_to_end(tmp_path):
     statuses = {r["arm"]: r["status"] for r in decision["families"]["S(a)"]}
     assert statuses["snp"] == "pass"
     assert decision["continue_pair"] == ["snp", "s5"]
+    assert decision["S"] == "pass" and decision["S_arms"] == ["snp"]
+    assert set(decision["families"]["S(b)"]) == {"snp", "enp"}
