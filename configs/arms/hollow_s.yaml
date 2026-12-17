@@ -1,0 +1,2 @@
+# Hollow-S: hollow BNP's identical block and mask, predicting the source's own token x_i.
+aux: {kind: block, hollow: true, offsets: [-1, 1], label: source}

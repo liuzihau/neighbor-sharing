@@ -1,0 +1,2 @@
+# Far NP: ENP at j = i +- 16 (both masked, no boundary in between). Specificity contrast S(c).
+aux: {kind: pair, offsets: [-16, 16], partner: grad, own: grad, label: neighbor}

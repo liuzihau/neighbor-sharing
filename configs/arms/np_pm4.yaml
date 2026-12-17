@@ -1,0 +1,2 @@
+# NP +-4: ENP at j = i +- 4 (distance gradient; Tier 2, one seed).
+aux: {kind: pair, offsets: [-4, 4], partner: grad, own: grad, label: neighbor}

@@ -1,0 +1,3 @@
+# T0 + S5 (Stage 1b substitution cell).
+aux: {kind: pair, offsets: [-1, 1], partner: none, own: grad, label: source}
+carry: {kind: final, self_condition: 0.9}

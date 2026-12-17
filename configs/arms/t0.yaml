@@ -1,0 +1,4 @@
+# T0: Loopholing final-state carry. h^0 <- h^0 + LN(h^N_prev), zero-initialized LN; same-input
+# self-conditioning at rate 0.9 with a detached first pass. (Stage 1b; included for Stage-0 tooling.)
+aux: {kind: none}
+carry: {kind: final, self_condition: 0.9}

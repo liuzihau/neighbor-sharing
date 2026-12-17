@@ -1,0 +1,3 @@
+# Hollow BNP (label-swap pair 3, with hollow-S): per offset, a private DiT block on h^{N-1} in which
+# query i cannot attend to key j = i + d; private final norm + zero head predict x_j.
+aux: {kind: block, hollow: true, offsets: [-1, 1], label: neighbor}

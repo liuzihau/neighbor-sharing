@@ -1,0 +1,7 @@
+# Conda environment for the H200 server (CUDA 13.0 driver). PyTorch itself is installed by
+# scripts/install.sh from the official CUDA wheel index (cu130, falling back to cu128).
+name: nbs
+channels: [conda-forge]
+dependencies:
+  - python=3.11
+  - pip

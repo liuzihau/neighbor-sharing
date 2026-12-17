@@ -1,0 +1,2 @@
+# SNP (source-only NP): private stack on h^{N-1}_i alone, predicting x_j. Label-swap pair 2 with S5.
+aux: {kind: pair, offsets: [-1, 1], partner: none, own: grad, label: neighbor}

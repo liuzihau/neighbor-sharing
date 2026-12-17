@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nbs"
+version = "0.1.0"
+description = "Neighbor sharing in masked diffusion LMs: Stage 0/1 experiments"
+requires-python = ">=3.9"
+dependencies = [
+  "numpy>=1.26",
+  "pyyaml>=6",
+  "scipy>=1.10",
+  "pyarrow>=14",
+  "transformers>=4.40",
+  "huggingface_hub>=0.23",
+  "pytest>=7",
+]
+
+[project.optional-dependencies]
+legacy = ["datasets>=2.18"]   # only for importing the old BD3 validation arrow set
+
+[tool.setuptools.packages.find]
+where = ["src"]

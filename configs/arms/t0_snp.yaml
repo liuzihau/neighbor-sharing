@@ -1,0 +1,3 @@
+# T0 + SNP (Stage 1b substitution cell). The auxiliary reads the gradient (second) pass.
+aux: {kind: pair, offsets: [-1, 1], partner: none, own: grad, label: neighbor}
+carry: {kind: final, self_condition: 0.9}

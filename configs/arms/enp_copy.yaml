@@ -1,0 +1,2 @@
+# ENP-copy: copy path only: sg(h_i) in the identity term (descriptive arm).
+aux: {kind: pair, offsets: [-1, 1], partner: grad, own: sg, label: neighbor}

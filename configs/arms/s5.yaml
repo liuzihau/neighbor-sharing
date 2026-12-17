@@ -1,0 +1,3 @@
+# S5: SNP's identical stack on the same selected pairs, predicting x_i (so x_i is weighted by its
+# number of masked +-1 neighbors). Also early-exit deep supervision.
+aux: {kind: pair, offsets: [-1, 1], partner: none, own: grad, label: source}

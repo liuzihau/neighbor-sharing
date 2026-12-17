@@ -1,0 +1,56 @@
+# A0, the OWT control (proposal Sec. 4): BD3 small DiT, MDLM NELBO, log-linear
+# schedule, no time conditioning, batch 512, AdamW 3e-4, 2.5k warm-up, EMA 0.9999.
+seed: 1
+model:
+  blocks: 12
+  dim: 768
+  heads: 12
+  cond_dim: 128
+  dropout: 0.1
+diffusion:
+  eps: 0.001          # t in [eps, 1]; mask rate = t, weight 1/t
+  antithetic: true    # low-discrepancy t within each micro-batch
+  ignore_first: true  # position 0 is never masked or scored (BD3 ignore_bos)
+train:
+  steps: 5000
+  global_batch: 512
+  micro_batch: 32     # set from the Stage-0 benchmark; does not change the objective
+  lr: 3.0e-4
+  warmup: 2500        # lr at update n = lr * min(1, n / warmup) (first update has lr 0, as in the record)
+  betas: [0.9, 0.999]
+  adam_eps: 1.0e-8
+  weight_decay: 0.0
+  clip: 1.0
+  ema: 0.9999         # decay min(ema, (1+n)/(10+n))
+  compile: false
+  log_every: 10
+  val_every: 250
+  val_examples: 1024
+  val_batch: 64
+  loader_threads: 4
+  checkpoint:
+    save: [5000]      # stripped checkpoints (fp32 raw weights)
+    ema: [5000, 8000] # stripped checkpoints at these steps also keep EMA weights
+    full: []          # full checkpoints kept for continuation (weights, EMA, Adam, RNG, data cursor)
+    last_every: 250   # rolling full checkpoint for crash recovery (deleted when the run finishes)
+  attribution:        # Prop. 3 shadow-moment attribution (about +60% step cost)
+    enabled: false
+    every: 100
+    batch: 32
+aux:
+  kind: none          # none | pair | block | reweight
+  offsets: [-1, 1]
+  weight: 0.25        # lambda per offset
+  layer: 11           # h^{N-1}: output of block 11 of 12
+  partner: grad       # grad | sg | none
+  own: grad           # grad | sg
+  label: neighbor     # neighbor | source
+  chunk: 8192
+carry:
+  kind: none          # none | final (Loopholing / T0)
+  self_condition: 0.9
+eval:
+  seed: 2026          # fixed held-out examples, orders and masks for every run
+  examples: 1024
+  batch: 64
+  K: [128, 16]

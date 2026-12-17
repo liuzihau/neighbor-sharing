@@ -1,0 +1,2 @@
+# ENP-src: source (help-others) path only: sg(h_j) in the W term. Label-swap pair 1 with S2-sg.
+aux: {kind: pair, offsets: [-1, 1], partner: sg, own: grad, label: neighbor}

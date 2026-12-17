@@ -1,0 +1,2 @@
+# BNP (Tier 2): the hollow block without the mask; its attention can copy h_j.
+aux: {kind: block, hollow: false, offsets: [-1, 1], label: neighbor}
