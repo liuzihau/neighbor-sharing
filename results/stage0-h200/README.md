@@ -90,3 +90,14 @@ The arm costs behind it, in H200-h per 5k updates:
 - A0 and S3: about 2.0;
 - the pair arms: about 2.95;
 - the block arms: about 3.1.
+
+`benchmark_compiled.json` (commit 914d6b6, the code Stage 1a runs on) confirms the estimate:
+
+| Arm | H200-h per 5k |
+|---|---|
+| A0 | 2.13 (timed first; S3 2.00) |
+| T0 | 2.38 |
+| ENP / SNP | 2.99 / 2.93 |
+| Hollow BNP | 3.10 |
+
+The heaviest arm (hollow BNP with attribution) peaks at 41 GiB, down from 55. Stage 1a comes to about 135 H200-h.
