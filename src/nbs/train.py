@@ -35,6 +35,22 @@ from .data import Prefetcher, TrainStream, read_meta
 from .diffusion import cuda_generator, main_loss, mix_seed, sample_t
 from .model import DiT
 
+
+def code_version(update, compiled):
+    """Commit, uncommitted changes, library versions and device, recorded at every (re)start."""
+    import subprocess
+    record = {"update": int(update), "time": time.strftime("%Y-%m-%d %H:%M:%S"), "compile": compiled,
+              "torch": torch.__version__, "cuda": torch.version.cuda,
+              "device": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu"}
+    try:
+        record["commit"] = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], check=True,
+                                          capture_output=True, text=True).stdout.strip()
+        record["dirty"] = bool(subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", "src",
+                                               "configs"], check=True, capture_output=True, text=True).stdout.strip())
+    except (OSError, subprocess.CalledProcessError):
+        record["commit"] = None
+    return record
+
 CONFIG_KEYS_FREE = {("train", "steps"), ("train", "checkpoint"), ("train", "log_every"), ("train", "val_every"),
                     ("train", "loader_threads"), ("train", "compile"), ("train", "micro_batch"), ("eval",)}
 
@@ -145,6 +161,10 @@ class Trainer:
             from .attribution import ShadowAttribution
             self.attribution = ShadowAttribution(self, attr)
         if t.get("compile"):
+            # The shadow-moment attribution runs two backward passes over one forward
+            # (retain_graph), which compiled backward graphs with donated buffers refuse.
+            from torch._functorch import config as functorch_config
+            functorch_config.donated_buffer = False
             for block in self.model.blocks:
                 block.compile()
             if self.aux is not None and hasattr(self.aux, "blocks"):
@@ -375,11 +395,18 @@ class Trainer:
                 raise RuntimeError(f"{self.out}/config.yaml differs from this run at {bad}")
         self.resume()
         dump(self.cfg, self.out / "config.yaml")
+        with open(self.out / "code.jsonl", "a") as handle:
+            handle.write(json.dumps(code_version(self.update, bool(self.train_cfg.get("compile")))) + "\n")
         for name in ("metrics.jsonl", "valid.jsonl", "attribution.jsonl"):
             path = self.out / name
-            if path.exists():   # drop records written after the resumed checkpoint
+            # Drop records the resumed run will write again. Metrics carry the update count
+            # after the step and validation the count it ran at; an attribution record carries
+            # the index of the step it scored (the step from n to n + 1), so the record
+            # stamped with the resumed update itself is redone too.
+            limit = self.update - 1 if name == "attribution.jsonl" else self.update
+            if path.exists():
                 keep = [line for line in path.read_text().splitlines()
-                        if line and json.loads(line).get("update", 0) <= self.update]
+                        if line and json.loads(line).get("update", 0) <= limit]
                 path.write_text("".join(line + "\n" for line in keep))
         threads = int(self.train_cfg.get("loader_threads", 0))
         self._prefetch = Prefetcher(self.stream, self.update, steps, depth=2) if threads else None

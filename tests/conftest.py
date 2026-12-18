@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 TINY = ["model.dim=64", "model.heads=4", "model.blocks=3", "model.cond_dim=16", "aux.layer=2",
         "train.global_batch=8", "train.micro_batch=4", "train.warmup=2", "train.val_examples=8",
-        "train.val_batch=4", "train.loader_threads=0", "train.log_every=1", "train.val_every=0",
+        "train.val_batch=4", "train.loader_threads=0", "train.compile=false", "train.log_every=1", "train.val_every=0",
         "train.checkpoint.save=[]", "train.checkpoint.ema=[]", "train.checkpoint.full=[]",
         "train.checkpoint.last_every=0", "data.seq_len=32", "eval.examples=8", "eval.batch=4"]
 

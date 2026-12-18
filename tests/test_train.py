@@ -1,3 +1,4 @@
+import json
 import copy
 
 import pytest
@@ -70,6 +71,44 @@ def test_attribution_runs_and_matches_plain_step(tiny_data, tmp_path):
         assert torch.allclose(p, q, atol=1e-5)
     records = (tmp_path / "attr" / "attribution.jsonl").read_text().splitlines()
     assert len(records) == 2
+
+
+@cuda
+def test_compiled_blocks_with_attribution_match_eager(tiny_data, tmp_path):
+    """Stage 1a runs compiled; the hollow block and the attribution's double backward must work."""
+    from nbs.train import Trainer
+    runs = {}
+    for compiled in ("false", "true"):
+        trainer = Trainer(tiny_cfg("hollow_bnp", tiny_data, [
+            "train.steps=3", "model.dropout=0.0", f"train.compile={compiled}", "train.attribution.enabled=true",
+            "train.attribution.every=1", "train.attribution.batch=4"]), tmp_path / compiled)
+        trainer.run()
+        runs[compiled] = trainer
+    for p, q in zip(runs["false"].model.parameters(), runs["true"].model.parameters()):
+        assert torch.allclose(p, q, atol=1e-4)
+    record = json.loads((tmp_path / "true" / "code.jsonl").read_text().splitlines()[-1])
+    assert record["compile"] is True and "torch" in record
+
+
+@cuda
+def test_interrupted_attribution_run_has_no_duplicate_records(tiny_data, tmp_path):
+    from nbs.train import Trainer
+    args = ["train.steps=4", "train.checkpoint.last_every=2", "train.attribution.enabled=true",
+            "train.attribution.every=1", "train.attribution.batch=4"]
+    first = Trainer(tiny_cfg("snp", tiny_data, args), tmp_path / "run")
+    step = first.train_step
+
+    def interrupted_step():
+        if first.update == 3:
+            first.attribution.flush(tmp_path / "run" / "attribution.jsonl")
+            raise KeyboardInterrupt
+        return step()
+    first.train_step = interrupted_step
+    with pytest.raises(KeyboardInterrupt):
+        first.run()
+    Trainer(tiny_cfg("snp", tiny_data, args), tmp_path / "run").run()
+    updates = [json.loads(line)["update"] for line in (tmp_path / "run" / "attribution.jsonl").read_text().splitlines()]
+    assert updates == [0, 1, 2, 3], updates
 
 
 @cuda

@@ -63,3 +63,30 @@ With these costs Stage 1a needs about 180 H200-h (proposal: 137):
 | Attribution | 9 |
 | Continuing the passing pair to 8k | 20 |
 | Validation | 2 |
+
+## Compiled (Stage 1a runs on this code)
+
+Per-block `torch.compile`, measured on the H200 with Stage 1a paused (seconds per update, micro-batch 64):
+
+| Arm | Eager | Compiled | Speed-up |
+|---|---|---|---|
+| A0 | 2.14 | 1.45 | 1.48× |
+| ENP | 2.80 | 2.14 | 1.31× |
+| Hollow BNP | 3.00 | 2.25 | 1.33× |
+
+On server 4, all 13 arms train and validate compiled and match eager to 5 decimals over 2 updates. The attribution's second backward pass needs `donated_buffer = False`.
+
+Estimated Stage 1a cost at these speeds, about 135 H200-h (proposal: 137):
+
+| Part | H200-h |
+|---|---|
+| Calibration | 14.5 |
+| Spatial arms at 5k | 97 |
+| Attribution | 6.5 |
+| Continuing the passing pair to 8k | 15 |
+| Validation | 2 |
+
+The arm costs behind it, in H200-h per 5k updates:
+- A0 and S3: about 2.0;
+- the pair arms: about 2.95;
+- the block arms: about 3.1.

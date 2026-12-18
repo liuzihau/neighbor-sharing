@@ -115,7 +115,9 @@ python -m nbs.stage status --data owt   # progress and decisions at any time
 
   This continues the chosen pair to 8k. If only the hollow swap passes, or none does, the script stops for a decision instead.
 
-**Re-running is always safe:** finished runs are skipped, and interrupted runs resume bit-exactly. Data, times, masks and self-conditioning coins are keyed by (seed, update), so arms are paired whatever their micro-batch size. Only dropout is keyed per micro-batch, which is why a stage uses one size.
+**Re-running is always safe:** finished runs are skipped, and interrupted runs resume from `last.pt` with the full training state (weights, optimizer, EMA, attribution moments). Data, times, masks and self-conditioning coins are keyed by (seed, update), so arms are paired whatever their micro-batch size. Only dropout is keyed per micro-batch, which is why a stage uses one size.
+
+**One code version per stage.** Training is compiled (`train.compile: true`, per block), which is 1.3–1.5× faster on the H200. The vocabulary heads are padded to a multiple of 64 for the matmul. Each run appends its commit, library versions, device and compile flag to `code.jsonl` at every (re)start. Don't `git pull` while a stage is running; a change to `src/` or `configs/` mid-stage means restarting the stage.
 
 **Retention:**
 - A0: checkpoints at 250–2000 for G, then every 500 to 8k.
