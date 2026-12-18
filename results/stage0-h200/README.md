@@ -38,3 +38,28 @@ These were measured while an A0 run shared the GPU.
 `nbs.diffusion.vocab_logits` now pads every vocabulary head to a multiple of 64 for the matmul only. The padded classes get -inf logits, so losses and gradients are mathematically unchanged.
 
 On server 4, scoring the old A0@5k checkpoint changes the mean NLL by 2e-6. After 30 updates, the parameter distance between a padded and an unpadded run is 1.0, about twice the distance between two unpadded runs of the same seed (0.54); the parameter norm is 254. That is rounding-level noise, but Stage 1a should still use a single code version.
+
+## Cost after padding (commit face613, Stage 1a runs on this code)
+
+`benchmark_padded.json`, H200-h per 5k updates:
+
+| Arm | Before | After |
+|---|---|---|
+| A0 | 3.68 | 3.16 |
+| S3 | 3.70 | 2.90 |
+| T0 | 4.47 | 3.68 |
+| ENP | 5.72 | 3.92 |
+| SNP | 5.73 | 3.85 |
+| Hollow BNP | 6.02 | 4.17 |
+
+A0 was timed first, over 3 updates, and came out slower than S3, which does the same work plus the reweighting. Its true cost is probably nearer 2.9.
+
+With these costs Stage 1a needs about 180 H200-h (proposal: 137):
+
+| Part | H200-h |
+|---|---|
+| Calibration | 23 |
+| Spatial arms at 5k | 129 |
+| Attribution | 9 |
+| Continuing the passing pair to 8k | 20 |
+| Validation | 2 |
