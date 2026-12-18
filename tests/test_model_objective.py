@@ -70,3 +70,25 @@ def test_mix_seed_deterministic_and_distinct():
     assert mix_seed(1, "noise", 5) == mix_seed(1, "noise", 5)
     assert len({mix_seed(1, "noise", u) for u in range(1000)}) == 1000
     assert mix_seed(1, "noise", 5) != mix_seed(2, "noise", 5)
+
+
+def test_vocab_padding_leaves_loss_and_gradients_unchanged():
+    from torch.nn import functional as F
+    from nbs.diffusion import _ce_chunk, vocab_logits
+    torch.manual_seed(0)
+    vocab, dim, n, mask_id = 50, 16, 12, 49
+    z = torch.randn(n, dim, dtype=torch.float64, requires_grad=True)
+    w = torch.randn(vocab, dim, dtype=torch.float64, requires_grad=True)
+    b = torch.randn(vocab, dtype=torch.float64, requires_grad=True)
+    labels = torch.randint(0, vocab - 1, (n,))
+    scales = torch.rand(n, dtype=torch.float64)
+    padded = _ce_chunk(z, w, b, labels, scales, mask_id)            # 50 -> 64 classes
+    grads = torch.autograd.grad(padded, (z, w, b))
+    logits = F.linear(z, w, b)
+    logits = logits.masked_fill(torch.arange(vocab) == mask_id, float("-inf"))
+    plain = (F.cross_entropy(logits, labels, reduction="none") * scales).sum()
+    reference = torch.autograd.grad(plain, (z, w, b))
+    assert vocab_logits(z, w, b, mask_id).shape == (n, 64)
+    assert torch.allclose(padded.double(), plain, atol=1e-6)
+    for got, want in zip(grads, reference):
+        assert got.shape == want.shape and torch.allclose(got.double(), want, atol=1e-6)

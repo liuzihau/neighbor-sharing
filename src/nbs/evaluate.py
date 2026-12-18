@@ -22,7 +22,7 @@ import torch
 from torch.nn import functional as F
 
 from .aux import build_aux, neighbor_counts
-from .diffusion import cuda_generator, mix_seed
+from .diffusion import cuda_generator, mix_seed, vocab_logits
 from .model import DiT
 
 
@@ -67,8 +67,7 @@ def _scored_nll(model, h, c, ids, positions_mask, chunk=8192):
     out = []
     for start in range(0, rows.numel(), chunk):
         r, col = rows[start:start + chunk], cols[start:start + chunk]
-        logits = model.out(model.final_features(h[r, col], c)).float()
-        logits[:, model.mask_id] = float("-inf")
+        logits = vocab_logits(model.final_features(h[r, col], c), model.out.weight, model.out.bias, model.mask_id)
         out.append(F.cross_entropy(logits, ids[r, col], reduction="none"))
     nll = torch.cat(out) if out else h.new_zeros(0, dtype=torch.float32)
     return rows, cols, nll

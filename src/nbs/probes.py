@@ -26,7 +26,12 @@ from torch import nn
 from torch.nn import functional as F
 
 from .aux import pair_select
-from .diffusion import cuda_generator, mix_seed
+from .diffusion import cuda_generator, mix_seed, vocab_logits
+
+
+def head_logits(model, h, c):
+    """The main head's fp32 logits (MASK class at -inf, vocabulary padded for the matmul)."""
+    return vocab_logits(model.final_features(h, c), model.out.weight, model.out.bias, model.mask_id)
 
 
 @torch.no_grad()
@@ -46,8 +51,7 @@ def collect(model, rows, cfg, layers, offsets, rate, seed, batch=16):
             h, captured, c = model.trunk(noisy, carry, capture=tuple(layers))
             logits_ce = []
             for b in range(ids.shape[0]):
-                logits = model.logits(h[b:b + 1], c).float()[0]
-                logits[:, mask_id] = float("-inf")
+                logits = vocab_logits(model.final_features(h[b], c), model.out.weight, model.out.bias, mask_id)
                 logits_ce.append(F.cross_entropy(logits, ids[b], reduction="none"))
             ce_model = torch.stack(logits_ce)
         for d in offsets:
@@ -91,8 +95,7 @@ def probe_ce(model, probe, h, labels, c, batch=4096):
         for start in range(0, len(h), batch):
             x = h[start:start + batch].to(device).float()
             with torch.autocast("cuda", dtype=torch.bfloat16):
-                logits = model.logits(probe(x), c).float()
-            logits[:, model.mask_id] = float("-inf")
+                logits = head_logits(model, probe(x), c)
             total += float(F.cross_entropy(logits, labels[start:start + batch].to(device), reduction="sum"))
     return total / max(len(h), 1)
 
@@ -120,8 +123,7 @@ def train_probe(model, train, held, c, width=768, depth=1, lrs=(1e-3, 3e-4, 1e-4
                 x = train["h"][idx].to(device).float()
                 y = train["label"][idx].to(device)
                 with torch.autocast("cuda", dtype=torch.bfloat16):
-                    logits = model.logits(probe(x), c).float()
-                logits[:, model.mask_id] = float("-inf")
+                    logits = head_logits(model, probe(x), c)
                 loss = F.cross_entropy(logits, y)
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
@@ -206,8 +208,7 @@ def attention_cuts(model, rows, cfg, blocks=(9, 10, 11, 12), rate=0.5, far=16, s
                 r, col = masked.nonzero(as_tuple=True)
                 total = 0.0
                 for s in range(0, r.numel(), 8192):
-                    logits = model.logits(h[r[s:s + 8192], col[s:s + 8192]], c).float()
-                    logits[:, mask_id] = float("-inf")
+                    logits = head_logits(model, h[r[s:s + 8192], col[s:s + 8192]], c)
                     total += float(F.cross_entropy(logits, ids[r[s:s + 8192], col[s:s + 8192]], reduction="sum"))
             sums[name] += total
         count += int(masked.sum())

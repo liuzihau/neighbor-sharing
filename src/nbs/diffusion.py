@@ -46,9 +46,33 @@ def corrupt(ids, t, generator, mask_id, ignore_first=True):
     return torch.where(masked, torch.full_like(ids, mask_id), ids), masked
 
 
-def _ce_chunk(z, weight, bias, labels, scales, mask_id):
+VOCAB_MULTIPLE = 64
+
+
+def vocab_logits(z, weight, bias, mask_id, multiple=VOCAB_MULTIPLE):
+    """fp32 logits of a vocabulary head, with the MASK class at -inf (SUBS parameterization).
+
+    The head is zero-padded to a multiple of 64 classes for the matmul only:
+    with 50,259 classes cuBLAS falls back to unaligned kernels, which on an
+    H200 run the head GEMM 6x slower (42 vs 258 TFLOP/s) and the
+    cross-entropy chunk 2.2x slower. The padded classes get -inf logits, so
+    every softmax, loss and gradient is the same as without padding (only the
+    GEMM kernel, i.e. float rounding, differs). Parameters keep their shapes.
+    Returns logits with the padded width; labels never index the padding.
+    """
+    extra = (-weight.shape[0]) % multiple
+    if extra:
+        weight = F.pad(weight, (0, 0, 0, extra))
+        bias = F.pad(bias, (0, extra)) if bias is not None else None
     logits = F.linear(z, weight, bias).float()
-    logits[:, mask_id] = float("-inf")
+    logits[..., mask_id] = float("-inf")
+    if extra:
+        logits[..., -extra:] = float("-inf")
+    return logits
+
+
+def _ce_chunk(z, weight, bias, labels, scales, mask_id):
+    logits = vocab_logits(z, weight, bias, mask_id)
     return (F.cross_entropy(logits, labels, reduction="none") * scales).sum()
 
 
@@ -75,8 +99,7 @@ def row_nll(model, h_rows, c, labels, mask_id, chunk=8192):
     out = []
     for start in range(0, h_rows.shape[0], chunk):
         z = model.final_features(h_rows[start:start + chunk], c)
-        logits = model.out(z).float()
-        logits[:, mask_id] = float("-inf")
+        logits = vocab_logits(z, model.out.weight, model.out.bias, mask_id)
         out.append(F.cross_entropy(logits, labels[start:start + chunk], reduction="none"))
     return torch.cat(out) if out else h_rows.new_zeros(0, dtype=torch.float32)
 
