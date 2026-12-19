@@ -26,16 +26,16 @@ CELLS = {"default": DEFAULT_CELL,
          "lr3e-4-wu1000": {"lr": 3.0e-4, "warmup": 1000},
          "lr6e-4-wu1000": {"lr": 6.0e-4, "warmup": 1000}}
 
-EVERY_500_FROM_2500 = list(range(2500, 8001, 500))
-G_TRAJECTORY = [250, 500, 750, 1000, 1500, 2000] + EVERY_500_FROM_2500
+# Storage: the trainer keeps only the newest 3 checkpoint updates while a run trains and only the final
+# update once it completes (train.checkpoint.keep / keep_final), so dense trajectories are no longer
+# retained; saves every 1000 updates are what can be downloaded mid-run. Full checkpoints stay where a
+# run may be continued to 8k (A0 calibration cells, the swap pairs).
+EVERY_1000 = list(range(1000, 8001, 1000))
 RETENTION = {
-    # A0 (and calibration cells, which may become A0 seeds): G probes and the q curve.
-    "a0": {"save": G_TRAJECTORY, "ema": [5000, 8000], "full": [5000, 8000]},
-    # Swap pairs that may carry T (SNP/S5, ENP-src/S2-sg, hollow pair): 2.5k-8k every 500, full at 5k.
-    "pair": {"save": EVERY_500_FROM_2500, "ema": [5000, 8000], "full": [5000, 8000]},
-    # Everything else: the 5k decision checkpoint with EMA (ENP keeps a short G trajectory).
+    "a0": {"save": EVERY_1000, "ema": [5000, 8000], "full": [5000, 8000]},
+    "pair": {"save": EVERY_1000, "ema": [5000, 8000], "full": [5000, 8000]},
     "plain": {"save": [5000], "ema": [5000], "full": []},
-    "enp": {"save": [1000, 2000, 3000, 4000, 5000], "ema": [5000], "full": []},
+    "enp": {"save": EVERY_1000, "ema": [5000], "full": []},
     "smoke": {"save": [], "ema": [], "full": [], "last_every": 100},
 }
 

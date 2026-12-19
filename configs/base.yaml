@@ -33,6 +33,8 @@ train:
     ema: [5000, 8000] # stripped checkpoints at these steps also keep EMA weights
     full: []          # full checkpoints kept for continuation (weights, EMA, Adam, RNG, data cursor)
     last_every: 250   # rolling full checkpoint for crash recovery (deleted when the run finishes)
+    keep: 3           # during training: only the newest 3 checkpoint updates stay in checkpoints/
+    keep_final: 1     # after training: only the final update stays
   attribution:        # Prop. 3 shadow-moment attribution (about +60% step cost)
     enabled: false
     every: 100

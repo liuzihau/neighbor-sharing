@@ -14,7 +14,11 @@
   arms of a seed start from the same trunk.
 * Checkpoints: ``checkpoints/step-XXXXXXX.pt`` (stripped: raw fp32 trunk, bf16
   auxiliary, EMA if requested), ``checkpoints/full-XXXXXXX.pt`` (for
-  continuation), and a rolling ``last.pt`` (deleted on completion).
+  continuation), and a rolling ``last.pt`` (deleted on completion). Retention:
+  during training only the newest ``checkpoint.keep`` updates stay in
+  ``checkpoints/`` (step and full files of one update count as one); on
+  completion only the newest ``checkpoint.keep_final``. A failed save removes
+  its partial file.
 * Outputs: ``config.yaml``, ``metrics.jsonl`` (train), ``valid.jsonl``,
   ``attribution.jsonl`` (if enabled), ``complete.json``.
 """
@@ -23,6 +27,7 @@ import copy
 import json
 import math
 import os
+import re
 import time
 from pathlib import Path
 
@@ -108,8 +113,36 @@ class EMA:
 def atomic_save(obj, path):
     path = Path(path)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    torch.save(obj, tmp)
-    os.replace(tmp, path)
+    try:
+        torch.save(obj, tmp)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)   # a full disk must not also keep the partial file
+        raise
+
+
+CHECKPOINT_FILE = re.compile(r"(step|full)-(\d+)\.pt$")
+
+
+def prune_checkpoints(directory, keep, dry_run=False, tmp_min_age=0.0):
+    """Delete all but the newest ``keep`` updates in ``directory`` (step-* and full-* files of one update
+    count as one checkpoint) and partial ``*.pt.tmp`` files older than ``tmp_min_age`` seconds.
+    ``keep`` None or <= 0 keeps every checkpoint. Returns the (would-be) removed paths."""
+    directory = Path(directory)
+    if not directory.exists():
+        return []
+    removed = [tmp for tmp in sorted(directory.glob("*.pt.tmp")) if time.time() - tmp.stat().st_mtime >= tmp_min_age]
+    if keep is not None and int(keep) > 0:
+        groups = {}
+        for path in directory.iterdir():
+            match = CHECKPOINT_FILE.match(path.name)
+            if match:
+                groups.setdefault(int(match.group(2)), []).append(path)
+        removed += [path for update in sorted(groups)[:-int(keep)] for path in sorted(groups[update])]
+    if not dry_run:
+        for path in removed:
+            path.unlink(missing_ok=True)
+    return removed
 
 
 def lr_at(cfg, update):
@@ -209,6 +242,7 @@ class Trainer:
             if u in set(ck.get("ema", [])):
                 state["ema"] = [s.detach().cpu() for s in self.ema.shadow]
             atomic_save(state, directory / f"step-{u:07d}.pt")
+        prune_checkpoints(directory, ck.get("keep", 3))
         every = ck.get("last_every", 0)
         if every and u % every == 0 and u < self.train_cfg["steps"]:
             atomic_save(self.state(full=True), self.out / "last.pt")
@@ -463,6 +497,7 @@ class Trainer:
         complete.write_text(json.dumps(result, indent=2))
         if (self.out / "last.pt").exists():
             (self.out / "last.pt").unlink()
+        prune_checkpoints(self.out / "checkpoints", self.train_cfg["checkpoint"].get("keep_final", 1))
         return result
 
 
